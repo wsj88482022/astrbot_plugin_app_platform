@@ -1,0 +1,20 @@
+name: astrbot_plugin_app_platform
+display_name: 伴联 App 平台
+short_desc: 让用户用自己的 App 接入自己的 AstrBot
+desc: |
+  为伴联手机 App 提供平台适配器：手机号云账号、Bot 自助配对、私聊/群聊、
+  语音、健康记录、家庭群周报与安全警报。
+
+  插件安装后会向配置的伴联云自动登记，并打印一次性 6 位配对码；
+  用户在 App 输入配对码即可接入，不需要管理员手动生成绑定码。
+version: 0.1.0
+author: shimeng
+repo: https://github.com/wsj88482022/astrbot_plugin_app_platform
+astrbot_version: ">=4.20.0"
+logo: logo.png
+tags:
+  - App
+  - 手机
+  - 陪伴
+  - 家庭
+  - 群聊
