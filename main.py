@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import secrets
 import socket
 import sys
@@ -575,6 +576,7 @@ class AppPlatform(Platform):
                 for component in message_chain.chain
                 if isinstance(component, Plain) and component.text
             ).strip()
+            text = self._clean_chat_text(text)
             if text:
                 try:
                     if str(self.config.get("tts_voice_language") or "ja") == "ja":
@@ -602,6 +604,23 @@ class AppPlatform(Platform):
         await super().send_by_session(session, message_chain)
 
     @staticmethod
+    def _clean_chat_text(text: str) -> str:
+        """聊天文本统一清理：去掉误报语音失败和句末句号。"""
+        text = str(text or "").strip()
+        if not text:
+            return ""
+        text = re.sub(
+            r"(?:这边)?(?:语音发不出去|语音发送失败|发不了语音|语音没发出去)"
+            r"[^。！？!?…\n]*[。！？!?…]?",
+            "",
+            text,
+        )
+        text = re.sub(r"先用这句顶着[。！？!?…]?", "", text)
+        text = text.strip()
+        text = re.sub(r"[。．.]+$", "", text).strip()
+        return text
+
+    @staticmethod
     def _japanese_tts_text(text: str) -> str:
         """混合中日文时，只取日语部分给日语声线，避免日语种子去读中文。"""
         if not any("\u3040" <= ch <= "\u30ff" for ch in text):
@@ -627,7 +646,9 @@ class AppPlatform(Platform):
         for component in message_chain.chain:
             if isinstance(component, Plain):
                 if component.text:
-                    parts.append({"type": "plain", "text": component.text})
+                    text = self._clean_chat_text(component.text)
+                    if text:
+                        parts.append({"type": "plain", "text": text})
                 continue
             if not isinstance(component, (Image, Record, Video, File)):
                 continue
@@ -735,6 +756,8 @@ class AppPlatformPlugin(Star):
                 voice_rule = (
                     "本轮语音回复必须整段使用日语，不要混入中文或英文，"
                     "方便日语声线自然朗读。除非用户明确要求中文语音。"
+                    "平台已经支持语音发送；不要声称语音发不出去、发不了语音，"
+                    "也不要用文字顶着来代替语音。"
                 )
             else:
                 voice_rule = (
