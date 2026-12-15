@@ -1766,17 +1766,39 @@ class AppServer:
             for day in sorted(days, key=lambda item: item["date"])
         ]
 
-        content = ""
+        private_content = ""
+        group_content = ""
         if self.report_writer is not None:
             try:
-                content = (await self.report_writer(user, summary)) or ""
+                private_content = (
+                    await self.report_writer(user, summary, audience="private")
+                ) or ""
+            except TypeError:
+                # 兼容只接收两个参数的旧版 report_writer。
+                try:
+                    private_content = (await self.report_writer(user, summary)) or ""
+                except Exception:
+                    logger.exception("私聊人格周报生成失败 user=%s", user_id)
             except Exception:
-                logger.exception("人格周报生成失败 user=%s", user_id)
-        if not content.strip():
-            content = self._fallback_report(user, summary)
+                logger.exception("私聊人格周报生成失败 user=%s", user_id)
+            try:
+                group_content = (
+                    await self.report_writer(user, summary, audience="group")
+                ) or ""
+            except TypeError:
+                try:
+                    group_content = (await self.report_writer(user, summary)) or ""
+                except Exception:
+                    logger.exception("群聊人格周报生成失败 user=%s", user_id)
+            except Exception:
+                logger.exception("群聊人格周报生成失败 user=%s", user_id)
+        if not private_content.strip():
+            private_content = self._fallback_report(user, summary, audience="private")
+        if not group_content.strip():
+            group_content = self._fallback_report(user, summary, audience="group")
 
         report = await self.store.upsert_report(
-            user_id, start, content.strip(), force=force
+            user_id, start, private_content.strip(), force=force
         )
         group = await self._find_group(user_id, "family")
         delivery = None
@@ -1788,14 +1810,27 @@ class AppServer:
                         "type": "plain",
                         "text": (
                             f"【本周健康周报】\n{start} 周一 - {end} 周日\n"
-                            f"{content.strip()}"
+                            f"{group_content.strip()}"
                         ),
                     }
                 ],
             )
             delivery = await self._deliver_to_group(
-                group, "本周健康周报", content.strip()
+                group,
+                "本周健康周报",
+                group_content.strip(),
+                skip_owner=True,
             )
+        # 私聊周报单独发给用户，不和家庭群版本混用。
+        await self.deliver_bot(
+            user_id,
+            [
+                {
+                    "type": "plain",
+                    "text": f"【只给你的本周周报】\n{private_content.strip()}",
+                }
+            ],
+        )
         return {
             "report": report,
             "delivery": delivery,
@@ -1803,12 +1838,18 @@ class AppServer:
         }
 
     @staticmethod
-    def _fallback_report(user: dict, summary: dict) -> str:
+    def _fallback_report(
+        user: dict, summary: dict, audience: str = "private"
+    ) -> str:
         name = user.get("nickname") or user.get("username") or "主人"
-        lines = [
+        heading = (
             f"{name}上周（{summary.get('week_start')} 周一 至 "
             f"{summary.get('week_end')} 周日）的健康小结："
-        ]
+            if audience == "group"
+            else f"给你（{name}）上周（{summary.get('week_start')} 周一 至 "
+            f"{summary.get('week_end')} 周日）的健康小结："
+        )
+        lines = [heading]
         for item in summary.get("daily") or []:
             bits = []
             if item.get("sleep_hours") is not None:
@@ -1876,13 +1917,27 @@ class AppServer:
         return message
 
     async def _deliver_to_group(
-        self, group: dict, subject: str, text: str
+        self,
+        group: dict,
+        subject: str,
+        text: str,
+        skip_owner: bool = False,
     ) -> dict:
         members = await self.store.list_group_members(group["id"])
         results = []
         for member in members:
             channel = member["channel"]
             address = member["address"]
+            if skip_owner and channel == "app" and str(address) == str(group.get("owner_id")):
+                results.append(
+                    {
+                        "channel": channel,
+                        "address": address,
+                        "ok": True,
+                        "skipped": "owner receives private report",
+                    }
+                )
+                continue
             if channel == "app":
                 target = await self._resolve_app_user(address)
                 if target is None:

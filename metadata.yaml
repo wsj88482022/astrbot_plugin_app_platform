@@ -7,7 +7,7 @@ desc: |
 
   插件安装后会向配置的伴联云自动登记，并打印一次性 6 位配对码；
   用户在 App 输入配对码即可接入，不需要管理员手动生成绑定码。
-version: 0.1.4
+version: 0.1.5
 author: shimeng
 repo: https://github.com/wsj88482022/astrbot_plugin_app_platform
 astrbot_version: ">=4.20.0"

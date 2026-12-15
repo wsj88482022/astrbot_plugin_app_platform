@@ -74,7 +74,9 @@ def build_summary(days: list[dict]) -> dict:
     }
 
 
-def report_prompt(summary: dict, display_name: str = "主人") -> str:
+def report_prompt(
+    summary: dict, display_name: str = "主人", audience: str = "private"
+) -> str:
     # 不把逐日明细塞进提示词，避免模型写成“逐日健康播报”。
     compact = {
         key: value
@@ -82,11 +84,23 @@ def report_prompt(summary: dict, display_name: str = "主人") -> str:
         if key not in ("daily", "days")
     }
     data = json.dumps(compact, ensure_ascii=False)
+    if audience == "group":
+        audience_rule = (
+            "这是发到 App 家庭群的周报，收件人是群里的家人，不是单独发给用户的私聊。"
+            "请用第三人称或对家人讲述的说法，例如“他这周……”，不要直接对用户说“你”，"
+            "也不要提私聊吐槽、亲密关系和过于私人的情绪细节；像在家庭群里自然地向家人说明情况。"
+        )
+    else:
+        audience_rule = (
+            "这是单独发给用户的私聊周报，直接对用户说“你”或使用昵称，"
+            "可以更亲近、更直接，像你私下跟他念叨这一周；不要写成发给全家的公告。"
+        )
     return (
         f"下面是{display_name}上周的健康数据摘要（JSON），包含睡眠、静息心率、步数、血氧、"
         "饮食和部分日期的记录。\n"
-        "请完全保持你的人格设定和平时在家庭群聊天的口吻，把这一周的情况写成一段"
-        "自然的话发给家人。这不是健康报告，不要写成公文、模板、清单或逐日播报。\n"
+        "请完全保持你的人格设定和平时聊天的口吻，把这一周的情况写成一段"
+        "自然的话。这不是健康报告，不要写成公文、模板、清单或逐日播报。\n"
+        f"{audience_rule}\n"
         "写法：\n"
         "1) 先像平时说话一样起头，说这周整体感觉、最想提醒的一件事，不要先报指标；\n"
         "2) 从摘要里挑一两个真正值得说的细节（比如哪天没睡好、哪天没戴表、饮食缺了几天），"

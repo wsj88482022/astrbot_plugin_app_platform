@@ -523,7 +523,9 @@ class AppPlatform(Platform):
         self.commit_event(event)
 
     # ---------- 周报：用当前人格把数据写成给家人的话 ----------
-    async def _write_report(self, user: dict, summary: dict) -> str | None:
+    async def _write_report(
+        self, user: dict, summary: dict, audience: str = "private"
+    ) -> str | None:
         try:
             umo = f"{self.metadata.id}:FriendMessage:app!{user['id']}"
             context = getattr(self, "context", None) or StarTools._context
@@ -552,7 +554,9 @@ class AppPlatform(Platform):
             if isinstance(persona, dict):
                 system_prompt = str(persona.get("prompt") or "")
             prompt = report_prompt(
-                summary, display_name=user.get("nickname") or "主人"
+                summary,
+                display_name=user.get("nickname") or "主人",
+                audience=audience,
             )
             response = await provider.text_chat(
                 prompt=prompt,
