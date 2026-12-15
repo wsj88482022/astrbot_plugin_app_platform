@@ -1211,6 +1211,39 @@ class AppServer:
             )
         return {"meals": len(logs), "days_logged": len(by_day), "by_day": by_day}
 
+    @staticmethod
+    def _report_diet_summary(
+        logs: list[dict], start_iso: str, end_iso: str
+    ) -> dict:
+        """周报饮食：没有记录的餐默认按“没吃”提供，避免写成未记录。"""
+        labels = {
+            "breakfast": "早餐",
+            "lunch": "午餐",
+            "dinner": "晚餐",
+            "snack": "加餐",
+        }
+        base = AppServer._diet_summary(logs)
+        meal_days: dict[str, dict[str, list[str]]] = {}
+        for log in logs:
+            day = log["date"]
+            meal = log["meal"]
+            meal_days.setdefault(day, {}).setdefault(meal, []).append(
+                str(log.get("content") or "")
+            )
+        status: dict[str, dict[str, list[str]]] = {}
+        current = date.fromisoformat(start_iso)
+        end = date.fromisoformat(end_iso)
+        while current <= end:
+            day_iso = current.isoformat()
+            day_logs = meal_days.get(day_iso, {})
+            status[day_iso] = {
+                label: (day_logs.get(key) or ["没吃"])
+                for key, label in labels.items()
+            }
+            current += timedelta(days=1)
+        base["meal_status"] = status
+        return base
+
     # ---------- 疲劳 ----------
     async def _get_fatigue(self, request: web.Request) -> web.Response:
         user = request["user"]
@@ -1716,7 +1749,7 @@ class AppServer:
             return None
         summary = build_summary(days)
         diet_logs = await self.store.list_diet_logs(user_id, start, end, 200)
-        summary["diet"] = self._diet_summary(diet_logs)
+        summary["diet"] = self._report_diet_summary(diet_logs, start, end)
         summary["daily"] = [
             {
                 "date": day["date"],
@@ -1803,7 +1836,7 @@ class AppServer:
                 f"这周记录了 {diet['meals']} 餐，覆盖 {diet['days_logged']} 天。"
             )
         else:
-            lines.append("这周没有饮食记录，记得在 App 里补一下。")
+            lines.append("这周没有饮食记录，按没吃处理。")
         lines.append("数据仅供健康参考，不舒服要及时就医。")
         return "\n".join(lines)
 
