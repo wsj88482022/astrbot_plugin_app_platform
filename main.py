@@ -215,6 +215,15 @@ class AppPlatform(Platform):
             if names:
                 self.server.personas = names
                 logger.info("App 设置页可用人格: %s", "、".join(names))
+            voice_ids: list[str] = []
+            for provider in getattr(context, "get_all_tts_providers", lambda: [])() or []:
+                meta = provider.meta() if hasattr(provider, "meta") else None
+                provider_id = getattr(meta, "id", None)
+                if provider_id and str(provider_id) not in voice_ids:
+                    voice_ids.append(str(provider_id))
+            if voice_ids:
+                self.server.voices = voice_ids
+                logger.info("App 设置页可用声线: %s", "、".join(voice_ids))
         except Exception as exc:
             logger.warning("同步 App 人格列表失败: %s", exc)
 
@@ -585,9 +594,24 @@ class AppPlatform(Platform):
                     context = getattr(self, "context", None) or StarTools._context
                     if context is None:
                         raise RuntimeError("AstrBot context 尚未初始化")
-                    provider = await context.get_using_tts_provider_async(
-                        session.session_id
-                    )
+                    provider = None
+                    try:
+                        settings = await self.server.store.get_settings(uid)
+                        if not isinstance(settings, dict):
+                            settings = dict(settings) if settings else {}
+                        voice_id = str(settings.get("voice_id") or "").strip()
+                        if voice_id:
+                            for candidate in context.get_all_tts_providers() or []:
+                                meta = candidate.meta() if hasattr(candidate, "meta") else None
+                                if str(getattr(meta, "id", "")) == voice_id:
+                                    provider = candidate
+                                    break
+                    except Exception as exc:
+                        logger.warning("读取 App 声线设置失败: %s", exc)
+                    if provider is None:
+                        provider = await context.get_using_tts_provider_async(
+                            session.session_id
+                        )
                     if provider is not None:
                         audio_path = await provider.get_audio(text)
                         if audio_path and Path(audio_path).is_file():
