@@ -27,6 +27,7 @@ from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.provider import ProviderRequest
 from astrbot.core import sp
 from astrbot.core.message.components import File, Image, Plain, Record, Video
+from astrbot.core.agent.message import TextPart
 from astrbot.core.platform import (
     AstrBotMessage,
     Group,
@@ -747,10 +748,10 @@ class AppPlatformPlugin(Star):
         if isinstance(meta, dict):
             prompt = group_relation_prompt(meta)
             if prompt:
-                base = request.system_prompt or ""
-                request.system_prompt = f"{base}\n\n{prompt}".strip()
+                request.extra_user_content_parts.append(
+                    TextPart(text=prompt).mark_as_temp()
+                )
         if event.get_extra("app_voice_request"):
-            base = request.system_prompt or ""
             language = str(_APP_CONFIG.get("tts_voice_language") or "ja").lower()
             if language == "ja":
                 voice_rule = (
@@ -764,9 +765,13 @@ class AppPlatformPlugin(Star):
                     "请使用用户当前使用的语言或用户明确要求的语言回复，"
                     "让 TTS 声线自然朗读。"
                 )
-            request.system_prompt = (
-                f"{base}\n\n【App 语音请求】用户希望收到语音。"
-                "语音由 App 平台自动合成，你只需要正常回复；"
-                f"{voice_rule}"
-                "不要调用 shell、TTS 或任何工具去生成语音。"
-            ).strip()
+            request.extra_user_content_parts.append(
+                TextPart(
+                    text=(
+                        "【App 语音请求】用户希望收到语音。"
+                        "语音由 App 平台自动合成，你只需要正常回复；"
+                        f"{voice_rule}"
+                        "不要调用 shell、TTS 或任何工具去生成语音。"
+                    )
+                ).mark_as_temp()
+            )
