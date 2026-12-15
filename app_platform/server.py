@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import mimetypes
 import secrets
 import shutil
@@ -69,13 +68,7 @@ DEFAULT_ALARM_TYPES = [
     {"id": "trapped", "label": "受困", "severity": "high"},
 ]
 
-logger = logging.getLogger("astrbot.app_platform")
-try:
-    from astrbot.api import logger as _plugin_logger
-
-    logger = _plugin_logger
-except ImportError:
-    pass
+from astrbot.api import logger
 
 
 def _int(value, default: int, minimum: int, maximum: int) -> int:

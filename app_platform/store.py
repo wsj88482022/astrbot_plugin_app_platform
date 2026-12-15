@@ -864,7 +864,10 @@ class Store:
                 " sleep_min=excluded.sleep_min, deep_min=excluded.deep_min,"
                 " rem_min=excluded.rem_min, hr_rest=excluded.hr_rest,"
                 " hr_max=excluded.hr_max, hrv=excluded.hrv,"
-                " spo2_min=excluded.spo2_min, steps=excluded.steps,"
+                " spo2_min=excluded.spo2_min, steps=CASE"
+                " WHEN excluded.source='phone'"
+                " THEN MAX(COALESCE(health_days.steps, 0), COALESCE(excluded.steps, 0))"
+                " ELSE excluded.steps END,"
                 " active_min=excluded.active_min, workout_min=excluded.workout_min,"
                 " source=excluded.source, note=excluded.note,"
                 " updated_at=excluded.updated_at",

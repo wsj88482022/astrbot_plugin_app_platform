@@ -24,6 +24,7 @@ import aiohttp
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.provider import ProviderRequest
+from astrbot.core import sp
 from astrbot.core.message.components import File, Image, Plain, Record, Video
 from astrbot.core.platform import (
     AstrBotMessage,
@@ -77,6 +78,8 @@ DEFAULT_CONFIG = {
     "smtp_security": "ssl",
     "cloud_url": "",
     "public_url": "",
+    "auth_mode": "local",
+    "cloud_jwt_secret": "",
     "bot_name": "我的伴联 Bot",
     "auto_pair": True,
     "quiet_hours": "",
@@ -192,15 +195,47 @@ class AppPlatform(Platform):
         except Exception as exc:
             logger.warning("自助配对请求失败：%s", exc)
 
+    def _refresh_persona_options(self) -> None:
+        """把 AstrBot 当前可用人格同步给 App 设置页，避免人格下拉为空。"""
+        try:
+            context = getattr(self, "context", None) or StarTools._context
+            if context is None:
+                return
+            names: list[str] = []
+            for item in getattr(context.persona_manager, "personas_v3", []) or []:
+                name = (
+                    item.get("name")
+                    if isinstance(item, dict)
+                    else getattr(item, "name", None)
+                )
+                if name and str(name) not in names:
+                    names.append(str(name))
+            if names:
+                self.server.personas = names
+                logger.info("App 设置页可用人格: %s", "、".join(names))
+        except Exception as exc:
+            logger.warning("同步 App 人格列表失败: %s", exc)
+
     def run(self):
         async def _run() -> None:
             await self.server.start()
+            self._refresh_persona_options()
             logger.info(
                 "App 平台已启动: http://%s:%s (platform=%s)",
                 self.server.host,
                 self.server.bound_port(),
                 self.metadata.id,
             )
+            if not str(self.config.get("public_url") or "").strip():
+                logger.warning(
+                    "未配置 public_url，手机可能只能通过局域网地址访问；"
+                    "请在 app 平台配置里填写手机能访问到的地址"
+                )
+            if self.server.auth_mode == "cloud" and not self.server.cloud_jwt_secret:
+                logger.warning(
+                    "当前 auth_mode=cloud，但未配置 cloud_jwt_secret；"
+                    "App 云账号 Token 校验会失败"
+                )
             self._pairing_task = asyncio.create_task(self._self_register())
             try:
                 await self._stop.wait()
@@ -332,6 +367,44 @@ class AppPlatform(Platform):
             return False
         return False
 
+    async def _apply_persona_override(self, uid: str) -> None:
+        """让 App 设置里的人格选择真正作用于这个用户之后的聊天。"""
+        try:
+            settings = await self.server.store.get_settings(uid)
+            if not isinstance(settings, dict):
+                settings = dict(settings) if settings else {}
+            persona_id = str(settings.get("persona_id") or "").strip()
+            if not persona_id:
+                return
+            context = getattr(self, "context", None) or StarTools._context
+            if context is not None:
+                persona = context.persona_manager.get_persona_v3_by_id(persona_id)
+                if persona is None:
+                    logger.warning("App 用户 %s 选择的人格不存在: %s", uid, persona_id)
+                    return
+            umo = f"{self.metadata.id}:FriendMessage:app!{uid}"
+            config = (
+                await sp.get_async(
+                    scope="umo",
+                    scope_id=umo,
+                    key="session_service_config",
+                    default={},
+                )
+                or {}
+            )
+            if config.get("persona_id") == persona_id:
+                return
+            config["persona_id"] = persona_id
+            await sp.put_async(
+                scope="umo",
+                scope_id=umo,
+                key="session_service_config",
+                value=config,
+            )
+            logger.info("App 用户 %s 已应用人格: %s", uid, persona_id)
+        except Exception as exc:
+            logger.warning("App 用户人格应用失败: %s", exc)
+
     async def _on_user_message(self, user: dict, parts: list[dict], client_id: str) -> None:
         if self._in_quiet_hours():
             logger.info(
@@ -340,6 +413,7 @@ class AppPlatform(Platform):
             )
             return
         user = dict(user)
+        await self._apply_persona_override(str(user.get("id") or ""))
         abm = AstrBotMessage()
         abm.self_id = "app"
         abm.sender = MessageMember(
@@ -656,9 +730,20 @@ class AppPlatformPlugin(Star):
                 request.system_prompt = f"{base}\n\n{prompt}".strip()
         if event.get_extra("app_voice_request"):
             base = request.system_prompt or ""
+            language = str(_APP_CONFIG.get("tts_voice_language") or "ja").lower()
+            if language == "ja":
+                voice_rule = (
+                    "本轮语音回复必须整段使用日语，不要混入中文或英文，"
+                    "方便日语声线自然朗读。除非用户明确要求中文语音。"
+                )
+            else:
+                voice_rule = (
+                    "请使用用户当前使用的语言或用户明确要求的语言回复，"
+                    "让 TTS 声线自然朗读。"
+                )
             request.system_prompt = (
                 f"{base}\n\n【App 语音请求】用户希望收到语音。"
                 "语音由 App 平台自动合成，你只需要正常回复；"
-                "本轮语音回复必须整段使用日语，不要混入中文或英文，方便日语声线自然朗读。"
-                "除非用户明确要求中文语音。不要调用 shell、TTS 或任何工具去生成语音。"
+                f"{voice_rule}"
+                "不要调用 shell、TTS 或任何工具去生成语音。"
             ).strip()
